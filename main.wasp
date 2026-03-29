@@ -1,0 +1,177 @@
+// =============================================================================
+// main.wasp — Wasp 应用的"大脑"，整个项目的核心声明文件
+// =============================================================================
+//
+// 【核心概念】
+// Wasp 使用自己的 DSL（领域特定语言）来声明应用的结构。
+// 你不需要手动配置路由、API 端点、认证逻辑等，只需要在这个文件里"声明"你要什么，
+// Wasp 编译器会自动帮你生成前后端代码。
+//
+// 这就是为什么 Wasp 对 AI 友好：AI 只需要修改这个声明文件 + 具体实现函数，
+// 不需要处理胶水代码（路由注册、中间件、API 端点绑定等）。
+//
+// 【工作原理】
+// 1. 你在 main.wasp 里声明 app、route、page、query、action
+// 2. Wasp 编译器读取这个文件 + schema.prisma + src/ 下的实现代码
+// 3. 自动生成完整的 React 前端 + Node.js 后端 + Prisma 数据库层
+// 4. 你写的代码只是"填空"——填入具体的业务逻辑
+// =============================================================================
+
+// 【app 声明】
+// 定义应用的全局配置：名称、版本、认证方式、邮件服务等
+// 这一个块就替代了传统项目中的：
+//   - next.config.js / vite.config.ts（构建配置）
+//   - auth 中间件配置（passport.js / next-auth）
+//   - 邮件服务配置
+//   - 全局布局组件配置
+app todoApp {
+  wasp: {
+    version: "^0.21.1"     // Wasp 框架版本要求
+  },
+  title: "todo-app",        // 应用标题，会出现在浏览器标签页
+
+  head: [
+    "<link rel='icon' href='/favicon.ico' />",  // 注入到 HTML <head> 中的内容
+  ],
+
+  // 【认证配置】
+  // Wasp 内置了完整的认证系统，你只需要声明用哪种方式登录
+  // 支持：email、google、github、slack 等
+  // 传统项目中这部分需要几百行代码，这里只需要声明
+  auth: {
+    userEntity: User,       // 告诉 Wasp 哪个 Prisma model 是"用户表"
+
+    methods: {
+      email: {              // 使用邮箱+密码登录
+        fromField: {
+          name: "Basic App",
+          email: "hello@example.com"  // 发送验证邮件时的发件人
+        },
+        // 注册时需要填写的额外字段（比如 username）
+        userSignupFields: import { userSignupFields } from "@src/auth/email/userSignupFields",
+        emailVerification: {
+          clientRoute: EmailVerificationRoute,  // 邮箱验证页面的路由
+        },
+        passwordReset: {
+          clientRoute: PasswordResetRoute,      // 密码重置页面的路由
+        }
+      },
+    },
+
+    onAuthSucceededRedirectTo: "/",       // 登录成功后跳转到哪
+    onAuthFailedRedirectTo: "/login",     // 未登录时跳转到哪
+  },
+
+  // 【邮件发送配置】
+  // Dummy = 开发模式下不真的发邮件，只在控制台打印
+  // 生产环境可以换成 SendGrid、Mailgun 等
+  emailSender: {
+    provider: Dummy,
+  },
+
+  // 【客户端配置】
+  // rootComponent 是整个前端的根组件（类似 Next.js 的 _app.tsx）
+  client: {
+    rootComponent: import { App } from "@src/App",
+  }
+}
+
+// =============================================================================
+// 路由 & 页面声明
+// =============================================================================
+//
+// 【route + page 的关系】
+// route 定义 URL 路径，page 定义该路径对应的 React 组件
+// Wasp 会自动生成 React Router 配置，你不需要手动写路由
+//
+// 传统 React 项目中你需要：
+//   <Route path="/login" element={<LoginPage />} />
+// 在 Wasp 中只需要：
+//   route LoginRoute { path: "/login", to: LoginPage }
+//   page LoginPage { component: import ... }
+
+// #region Auth — 认证相关页面
+route LoginRoute { path: "/login", to: LoginPage }
+page LoginPage {
+  component: import { LoginPage } from "@src/auth/email/LoginPage"
+}
+
+route SignupRoute { path: "/signup", to: SignupPage }
+page SignupPage {
+  component: import { SignupPage } from "@src/auth/email/SignupPage"
+}
+
+route RequestPasswordResetRoute { path: "/request-password-reset", to: RequestPasswordResetPage }
+page RequestPasswordResetPage {
+  component: import { RequestPasswordResetPage } from "@src/auth/email/RequestPasswordResetPage",
+}
+
+route PasswordResetRoute { path: "/password-reset", to: PasswordResetPage }
+page PasswordResetPage {
+  component: import { PasswordResetPage } from "@src/auth/email/PasswordResetPage",
+}
+
+route EmailVerificationRoute { path: "/email-verification", to: EmailVerificationPage }
+page EmailVerificationPage {
+  component: import { EmailVerificationPage } from "@src/auth/email/EmailVerificationPage",
+}
+// #endregion Auth
+
+// =============================================================================
+// 业务功能声明：Tasks（待办事项）
+// =============================================================================
+
+// #region Tasks
+// 主页路由 — 需要登录才能访问（authRequired: true）
+route TasksRoute { path: "/", to: TasksPage }
+page TasksPage {
+  authRequired: true,    // 未登录会被自动重定向到 /login
+  component: import { TasksPage } from "@src/tasks/TasksPage"
+}
+
+// 【query 声明 — 读取数据】
+// query = 只读操作，类似 REST 的 GET 请求
+// Wasp 会自动：
+//   1. 在后端创建一个 API 端点
+//   2. 在前端生成一个 useQuery hook（基于 React Query）
+//   3. 处理缓存、加载状态、错误状态
+//   4. 当相关 action 执行后，自动重新获取数据（缓存失效）
+//
+// entities: [Task, Tag] 告诉 Wasp 这个 query 会读取哪些表
+// Wasp 用这个信息来做自动缓存失效：
+//   当任何修改 Task 或 Tag 的 action 执行后，这个 query 会自动重新查询
+query getTasks {
+  fn: import { getTasks } from "@src/tasks/queries",  // 具体实现在这个文件里
+  entities: [Task, Tag]  // 声明依赖的数据表，用于自动缓存失效
+}
+
+// 【action 声明 — 修改数据】
+// action = 写操作，类似 REST 的 POST/PUT/DELETE
+// 和 query 一样，Wasp 会自动生成前后端代码
+// 当 action 执行成功后，依赖相同 entities 的 query 会自动刷新
+action createTask {
+  fn: import { createTask } from "@src/tasks/actions",
+  entities: [Task]        // 修改了 Task 表 → 依赖 Task 的 query 会自动刷新
+}
+
+action updateTaskStatus {
+  fn: import { updateTaskStatus } from "@src/tasks/actions",
+  entities: [Task]
+}
+
+action deleteCompletedTasks {
+  fn: import { deleteCompletedTasks } from "@src/tasks/actions",
+  entities: [Task],
+}
+
+// Tags（标签）相关的 query 和 action
+query getTags {
+  fn: import { getTags } from "@src/tags/queries",
+  entities: [Tag]
+}
+
+action createTag {
+  fn: import { createTag } from "@src/tags/actions",
+  entities: [Tag]
+}
+// #endregion Tasks
