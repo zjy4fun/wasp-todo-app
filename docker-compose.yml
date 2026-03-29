@@ -1,21 +1,17 @@
 # =============================================================================
-# docker-compose.yml — 一键启动 Todo App
+# docker-compose.yml — 完整的 Todo App（前端 + 后端 + 数据库 + 邮件）
 # =============================================================================
 #
 # 【架构】
 #   1. db       — PostgreSQL 数据库
-#   2. mailpit  — 开发用邮件捕获服务（Web UI: http://localhost:8025）
-#   3. server   — Wasp 后端（使用 Wasp 自动生成的 Dockerfile 构建）
+#   2. mailpit  — 开发用邮件捕获（Web UI: http://localhost:8025）
+#   3. server   — Wasp 后端 (Node.js, port 3001)
+#   4. client   — Nginx 提供前端静态文件 + 反向代理 API
 #
 # 【使用方式】
-#   docker compose up --build
-#   后端 API：http://localhost:3001
-#   邮件管理：http://localhost:8025
-#
-# 【说明】
-# Wasp 的 Dockerfile 只构建后端服务。
-# 前端在 wasp build 时会被打包进后端，由后端统一提供服务。
-# =============================================================================
+#   npx vite build                  # 先构建前端
+#   docker compose up --build -d    # 启动所有服务
+#   访问 http://localhost:3000
 
 services:
   # ===== PostgreSQL 数据库 =====
@@ -53,9 +49,8 @@ services:
       PORT: "3001"
       DATABASE_URL: postgresql://postgres:postgres@db:5432/todo_app
       WASP_SERVER_URL: http://localhost:3001
-      WASP_WEB_CLIENT_URL: http://localhost:3001
+      WASP_WEB_CLIENT_URL: http://localhost:3000
       JWT_SECRET: dev-jwt-secret-change-in-production
-      # SMTP → Mailpit
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       SMTP_USERNAME: ""
@@ -63,6 +58,17 @@ services:
     depends_on:
       db:
         condition: service_healthy
+
+  # ===== Nginx — 前端静态文件 + 反向代理 =====
+  client:
+    image: nginx:alpine
+    ports:
+      - "3000:80"
+    volumes:
+      - ./.wasp/out/web-app/build:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - server
 
 volumes:
   db_data:
