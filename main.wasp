@@ -63,10 +63,11 @@ app todoApp {
   },
 
   // 【邮件发送配置】
-  // Dummy = 开发模式下不真的发邮件，只在控制台打印
-  // 生产环境可以换成 SendGrid、Mailgun 等
+  // SMTP = 通用邮件发送协议，生产环境用真实的 SMTP 服务器
+  // 开发时可以用 Mailpit 等工具来捕获邮件
+  // 需要设置环境变量：SMTP_HOST, SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD
   emailSender: {
-    provider: Dummy,
+    provider: SMTP,
   },
 
   // 【客户端配置】
